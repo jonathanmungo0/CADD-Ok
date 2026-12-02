@@ -1,11 +1,14 @@
 ﻿import dotenv from 'dotenv';
+import { fileURLToPath } from 'node:url';
 
-dotenv.config();
+dotenv.config({ path: fileURLToPath(new URL('./.env', import.meta.url)) });
 
 const token = process.env.IOT_DEVICE_TOKEN;
+const bridgeUrl = (process.env.IOT_BRIDGE_URL || 'http://127.0.0.1:4100')
+  .replace(/\/+$/, '');
 
 const response = await fetch(
-  'https://key-daisy-affecting-creatures.trycloudflare.com/readings',
+  `${bridgeUrl}/readings`,
   {
     method: 'POST',
     headers: {
@@ -13,7 +16,7 @@ const response = await fetch(
       'Authorization': `Bearer ${token}`
     },
     body: JSON.stringify({
-      device_id: 'CADD-PUBLIC-TEST',
+      device_id: 'CADD-ESP32-PUBLIC-TEST',
       temperature: 27.2,
       humidity: 68,
       soil_moisture: 38

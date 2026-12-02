@@ -63,8 +63,8 @@ export function answerCassavaQuestion(input) {
   }
 
   const question = input.trim();
-  if (question.length > 1000) {
-    return { in_scope: false, answer: 'Please keep cassava questions under 1,000 characters.' };
+  if (question.length > 2000) {
+    return { in_scope: false, answer: 'Please keep questions under 2,000 characters.' };
   }
 
   if (otherCropPattern.test(question)) {

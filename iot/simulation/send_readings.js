@@ -1,5 +1,7 @@
 
-const API_URL = 'http://localhost:4000/api/iot/readings';
+const BRIDGE_URL = (process.env.IOT_BRIDGE_URL || 'http://127.0.0.1:4100')
+  .replace(/\/+$/, '') + '/readings';
+const DEVICE_TOKEN = process.env.IOT_DEVICE_TOKEN;
 
 const deviceId = 'CADD-ESP32-SIM-001';
 
@@ -14,6 +16,10 @@ const simulatedReadings = [
 
 let index = 0;
 
+if (!DEVICE_TOKEN) {
+  throw new Error('IOT_DEVICE_TOKEN is missing from backend/.env.');
+}
+
 async function sendReading() {
   const values = simulatedReadings[index];
 
@@ -23,10 +29,11 @@ async function sendReading() {
   };
 
   try {
-    const response = await fetch(API_URL, {
+    const response = await fetch(BRIDGE_URL, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${DEVICE_TOKEN}`
       },
       body: JSON.stringify(payload)
     });
@@ -34,7 +41,7 @@ async function sendReading() {
     const result = await response.json();
 
     console.log('Sent:', payload);
-    console.log('CADD response:', result);
+    console.log(`CADD response (${response.status}):`, result);
     console.log('-----------------------------');
 
   } catch (error) {

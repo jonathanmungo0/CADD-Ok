@@ -1,6 +1,6 @@
 # CADD-System — Cassava Disease Detection
 
-A cassava-only application using React + Vite, Node.js/Express, PostgreSQL (`cassavad_db`), and a TensorFlow inference service.
+A cassava-focused application using React + Vite, Node.js/Express, PostgreSQL (`cassavad_db`), a TensorFlow inference service, and an optional general-purpose AI assistant.
 
 ## Requirements
 - Node.js 20+
@@ -19,7 +19,7 @@ Then from the project root (PowerShell or Command Prompt):
 ```bash
 psql -U postgres -d cassavad_db -f database/schema.sql
 ```
-The schema creates the `users`, `farmers`, `predictions`, and `system_activity` tables. Re-running it adds account-link columns to an existing installation without removing existing farmer or prediction records.
+The schema creates the `users`, `farmers`, `predictions`, `system_activity`, and `sensor_readings` tables. Re-running it safely adds missing account-link and IoT columns without deleting existing records.
 
 ## 2. Backend
 ```bash
@@ -28,7 +28,16 @@ copy .env.example .env
 npm install
 npm run dev
 ```
-Edit `backend/.env` and set `DATABASE_URL` to your PostgreSQL connection string, for example `postgresql://postgres:YOUR_PASSWORD@localhost:5432/cassavad_db`. The API listens on port 4000 and calls FastAPI at `http://127.0.0.1:8000` by default. Keep `FRONTEND_ORIGIN=http://localhost:5173` for local development.
+Edit `backend/.env` and set `DATABASE_URL` to your PostgreSQL connection string. URL-encode special characters in the password (for example `@` as `%40`). The API listens on port 4000 and calls FastAPI at `http://127.0.0.1:8000` by default. Keep `FRONTEND_ORIGIN=http://localhost:5173` for local development.
+
+For general-purpose assistant answers, set `DEEPSEEK_API_KEY` in `backend/.env`. The key stays on the backend; the assistant sends the current question and recent chat context to DeepSeek. Without a key, only the built-in cassava answers are available. Review DeepSeek's privacy and usage terms before enabling the integration.
+
+Start the authenticated IoT bridge from a second backend terminal:
+```bash
+npm run iot:bridge
+```
+The bridge listens on port 4100, validates `IOT_DEVICE_TOKEN` (or the rate-limited demo token), forwards readings to the Node API, and writes them to PostgreSQL. The backend API also requires the device token for direct reading submissions. Keep both IoT tokens private.
+To run the local simulator from the repository root, use `node --env-file=backend/.env iot/simulation/send_readings.js`; stop it with Ctrl+C.
 
 ## 3. Frontend
 In a second terminal:
@@ -39,7 +48,7 @@ npm run dev
 ```
 Open `http://localhost:5173`. The frontend API address is configured in `frontend/.env` as `VITE_API_URL=http://localhost:4000`.
 
-For access from another device on the same network, set `VITE_API_URL` in `frontend/.env` to `http://<server-lan-ip>:4000` and `FRONTEND_ORIGIN` in `backend/.env` to `http://<device-origin>:5173` (usually `http://<server-lan-ip>:5173`), then restart both services. Do not include an extra `http://` in either URL.
+For access from another device on the same network, set `VITE_API_URL` in `frontend/.env` to `http://<server-lan-ip>:4000` and add `http://<server-lan-ip>:5173` to `FRONTEND_ORIGIN` in `backend/.env`; restart the backend and frontend after changing these values. To let a physical sensor reach the bridge over the LAN, keep `IOT_BRIDGE_HOST=0.0.0.0` and configure the device to send authenticated requests to `http://<server-lan-ip>:4100/readings`. Do not include spaces in URLs.
 
 ## Farmer and administrator accounts
 1. Apply `database/schema.sql` before starting the API.
@@ -48,7 +57,7 @@ For access from another device on the same network, set `VITE_API_URL` in `front
 4. Configure `ADMIN_EMAIL`, `ADMIN_PASSWORD` (at least 10 characters), and optionally `ADMIN_FULL_NAME` in `backend/.env`, then run `npm run admin:bootstrap` from `backend` to provision the administrator. Remove the bootstrap password from the environment after setup. To reset a user's password later, use **Reset password** in the administrator dashboard.
 5. Sign in with email or phone. Farmers are sent to their personal dashboard; administrators are sent to the system dashboard.
 
-The farmer dashboard supports camera capture/image upload, AI predictions with confidence and recommendations, private prediction history, cassava assistant chat, and profile/farm updates. The administrator dashboard reports farmer/prediction totals, disease statistics, all-user prediction history, account and farm management, recent activity, and database/AI service health. This project has no IoT sensor integration, so sensor-device management is not available.
+The farmer dashboard supports camera capture/image upload, AI predictions with confidence and recommendations, private prediction history, live IoT readings, general-purpose CADD assistant chat, and profile/farm updates. The administrator dashboard reports farmer/prediction totals, disease statistics, all-user prediction history, account and farm management, recent activity, and database/AI service health.
 
 Password recovery is handled by contacting the system administrator; this project has no email delivery service. Public registration cannot create administrator accounts.
 
@@ -88,8 +97,8 @@ Use representative, varied images from multiple plant species, backgrounds, ligh
 - This is decision support, not a validated diagnostic product. Confirm uncertain or severe cases with a Rwanda agricultural extension officer.
 - Image-based classification cannot guarantee a diagnosis. Do not apply pesticide or remove crops solely based on this result.
 - Ensure model training and serving use the same TensorFlow version; the AI health endpoint reports the version currently running.
-- The cassava chat endpoint provides a small set of rule-based cultivation guidance, rejects unrelated crop topics, and does not send chat messages to an external AI provider or save them in PostgreSQL. It is not a general-purpose generative AI model.
-- The chat API accepts `POST /api/chat` with `{"message":"When should I plant cassava?"}` and returns a cassava-only answer or a clear out-of-scope response.
+- When `DEEPSEEK_API_KEY` is configured, the chat endpoint provides general-purpose responses through DeepSeek and includes recent conversation context. Chat messages are not saved in PostgreSQL, but are sent to DeepSeek for generation. Without a key, the endpoint uses only its built-in cassava guidance and reports that general-purpose answers are unavailable.
+- The chat API accepts `POST /api/chat` with `{"message":"When should I plant cassava?","history":[]}`. AI-generated answers can be incomplete or incorrect and are not professional advice; check important facts with trusted sources.
 - Replace `frontend/public/logo.svg` and `frontend/public/images/cassava-placeholder.svg` with your own assets, retaining the filenames.
 
 
@@ -97,8 +106,9 @@ Use representative, varied images from multiple plant species, backgrounds, ligh
 1. Start the backend in its own terminal: `cd backend` then `npm run dev`.
 2. Open `http://localhost:4000/api/health`. If this page does not load, the backend is not reachable; check the terminal and port 4000.
 3. Start the frontend in another terminal: `cd frontend` then `npm run dev`.
-4. If Vite uses another port or a different LAN IP, update `FRONTEND_ORIGIN` in `backend/.env` to the exact frontend origin (for example, `http://<server-lan-ip>:5173`).
+4. If using a LAN address, confirm `VITE_API_URL` points to the current server IP and that `FRONTEND_ORIGIN` contains the exact frontend origin on port 5173.
 5. If the health endpoint loads but reports database unavailable, check `DATABASE_URL` in `backend/.env` and ensure PostgreSQL is running with database `cassavad_db`.
 6. If prediction returns an AI-service error, open `http://localhost:4000/api/health` and check `ai_service`. Restart the AI service after changing model paths or thresholds; the API does not invent a result when the model is unavailable.
-7. Ask only cassava-cultivation questions in the chatbox. It currently answers supported topics from built-in guidance; unsupported questions are declined.
+7. For general-purpose assistant answers, configure `DEEPSEEK_API_KEY` in `backend/.env` and restart the backend. Without it, only built-in cassava questions can be answered.
 8. For prediction readiness, confirm both `model_loaded: true` and `verifier_loaded: true` at the AI `/health` endpoint.
+9. For IoT readiness, check `iot_service` in `/api/health`; it reports the sensor table and bridge separately. Start the bridge with `npm run iot:bridge` if it is unavailable.

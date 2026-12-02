@@ -6,6 +6,7 @@ import multer from 'multer';
 
 import { pool } from './config/db.js';
 import { predictCassavaDisease } from './services/predictionService.js';
+import { ChatServiceError, generateGeneralAnswer } from './services/chatService.js';
 import iotRoutes from './routes/iot.js';
 import intelligenceRoutes from './routes/intelligence.js';
 import { answerCassavaQuestion } from './cassavaChat.js';
@@ -33,14 +34,28 @@ const configuredFrontendOrigins = (process.env.FRONTEND_ORIGIN || '')
 const allowedOrigins = new Set([
   'http://localhost:5173',
   'http://localhost:5174',
-  'http://10.7.32.61:4000',
-   'http://10.7.32.61:5173',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:5174',
   ...configuredFrontendOrigins
 ]);
 
 app.use(cors({
   origin(origin, callback) {
-    if (!origin || allowedOrigins.has(origin)) {
+    let originUrl;
+    try {
+      originUrl = origin ? new URL(origin) : null;
+    } catch {
+      originUrl = null;
+    }
+
+    const hostname = originUrl?.hostname || '';
+    const isLoopback = hostname === 'localhost' || hostname === '127.0.0.1';
+    const isPrivateIpv4 =
+      /^10\./.test(hostname) ||
+      /^192\.168\./.test(hostname) ||
+      /^172\.(?:1[6-9]|2\d|3[01])\./.test(hostname);
+
+    if (!origin || allowedOrigins.has(origin) || isLoopback || isPrivateIpv4) {
       return callback(null, true);
     }
 
@@ -772,12 +787,20 @@ app.get(
 
 app.get('/api/health', async (_req, res) => {
   let database = 'unavailable';
+  let iotDatabase = 'unavailable';
 
   try {
     await pool.query('SELECT 1');
     database = 'connected';
   } catch (error) {
     console.error('Database health check failed:', error.message);
+  }
+
+  try {
+    await pool.query('SELECT 1 FROM sensor_readings LIMIT 0');
+    iotDatabase = 'connected';
+  } catch (error) {
+    console.error('IoT database health check failed:', error.message);
   }
 
   let aiService = {
@@ -843,11 +866,37 @@ app.get('/api/health', async (_req, res) => {
     console.error('AI health check failed:', error.message);
   }
 
+  let iotBridge = 'unavailable';
+  try {
+    const bridgeUrl = (process.env.IOT_BRIDGE_URL || 'http://127.0.0.1:4100')
+      .replace(/\/+$/, '');
+    const bridgeResponse = await fetch(`${bridgeUrl}/health`, {
+      signal: AbortSignal.timeout(2000)
+    });
+
+    if (bridgeResponse.ok) {
+      iotBridge = 'ready';
+    } else {
+      throw new Error(`IoT bridge returned HTTP ${bridgeResponse.status}`);
+    }
+  } catch (error) {
+    console.error('IoT bridge health check failed:', error.message);
+  }
+
   res.json({
     app: 'CADD-System',
-    status: 'ok',
+    status: database === 'connected' && aiService.status === 'ready'
+      ? 'ok'
+      : 'degraded',
     database,
-    ai_service: aiService
+    ai_service: aiService,
+    iot_service: {
+      status: iotDatabase === 'connected' && iotBridge === 'ready'
+        ? 'ready'
+        : 'not_ready',
+      database: iotDatabase,
+      bridge: iotBridge
+    }
   });
 });
 
@@ -947,23 +996,56 @@ app.post(
 // 14. CASSAVA AI CHAT
 // ==========================================
 
-app.post('/api/chat', requireAuth, (req, res) => {
+app.post('/api/chat', requireAuth, async (req, res) => {
   const question = req.body?.message;
 
   if (typeof question !== 'string' || !question.trim()) {
     return res.status(400).json({
-      error: 'Send a cassava cultivation question in the message field.'
+      error: 'Send a question in the message field.'
+    });
+  }
+
+  if (question.length > 2000) {
+    return res.status(400).json({
+      error: 'Keep messages under 2,000 characters.'
     });
   }
 
   try {
-    const result = answerCassavaQuestion(question.trim());
+    if (!process.env.DEEPSEEK_API_KEY?.trim()) {
+      const localAnswer = answerCassavaQuestion(question.trim());
+      if (localAnswer.in_scope) return res.json(localAnswer);
+
+      return res.status(503).json({
+        error: 'General-purpose chat needs a DeepSeek API key. Set DEEPSEEK_API_KEY in backend/.env and restart the backend. Until then, only built-in cassava answers are available.'
+      });
+    }
+
+    const history = Array.isArray(req.body?.history)
+      ? req.body.history
+          .filter(message =>
+            message &&
+            (message.role === 'user' || message.role === 'assistant') &&
+            typeof message.content === 'string'
+          )
+          .slice(-12)
+      : [];
+
+    const result = await generateGeneralAnswer({
+      message: question,
+      history
+    });
     res.json(result);
   } catch (error) {
-    console.error('Cassava chat failed:', error.message);
+    if (error instanceof ChatServiceError) {
+      if (error.status >= 500) console.error('Assistant chat failed:', error.message);
+      return res.status(error.status).json({ error: error.message });
+    }
+
+    console.error('Assistant chat failed:', error.message);
 
     res.status(500).json({
-      error: 'Could not process your cassava question.'
+      error: 'Could not process your question.'
     });
   }
 });

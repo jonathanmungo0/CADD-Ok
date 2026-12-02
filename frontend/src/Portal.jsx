@@ -11,7 +11,12 @@ async function request(path, token, options = {}) {
   const headers = { ...options.headers };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (options.body && !(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
-  const response = await fetch(`${API}${path}`, { ...options, headers });
+  let response;
+  try {
+    response = await fetch(`${API}${path}`, { ...options, headers });
+  } catch {
+    throw new Error(`Cannot reach the backend at ${API}. Start the backend on port 4000 and refresh.`);
+  }
   let data;
   try { data = await response.json(); } catch { data = {}; }
   if (!response.ok) {
@@ -169,7 +174,42 @@ function DashboardHeader({ user, status, onSignOut }) {
   </header>;
 }
 
+const farmerPages = [
+  { id: 'farmer-dashboard', label: 'Farmer Dashboard', icon: '/dashboard-icons/farmer-dashboard.svg' },
+  { id: 'sensor-monitoring', label: 'IoT Sensor Monitoring', icon: '/dashboard-icons/sensor-monitoring.svg' },
+  { id: 'farmer-records', label: 'Your Records', icon: '/dashboard-icons/farmer-records.svg' },
+  { id: 'cassava-support', label: 'Cassava Support', icon: '/dashboard-icons/cassava-support.svg' },
+  { id: 'farmer-account', label: 'Your Account', icon: '/dashboard-icons/farmer-account.svg' }
+];
+
+const adminPages = [
+  { id: 'admin-overview', label: 'Admin Dashboard', icon: '/dashboard-icons/admin-overview.svg' },
+  { id: 'admin-accounts', label: 'Farmers & Accounts', icon: '/dashboard-icons/admin-accounts.svg' },
+  { id: 'admin-monitoring', label: 'Disease Monitoring', icon: '/dashboard-icons/admin-monitoring.svg' },
+  { id: 'admin-activity', label: 'System Activity', icon: '/dashboard-icons/admin-activity.svg' },
+  { id: 'admin-records', label: 'Prediction Records', icon: '/dashboard-icons/admin-records.svg' }
+];
+
+function DashboardSidebar({ pages, activePage, onPageChange }) {
+  return <aside className="dashboard-sidebar">
+    <p className="dashboard-sidebar-label">Pages</p>
+    <nav className="dashboard-nav" aria-label="Dashboard pages">
+      {pages.map(page => <button
+        className="dashboard-nav-item"
+        type="button"
+        key={page.id}
+        aria-current={activePage === page.id ? 'page' : undefined}
+        onClick={() => onPageChange(page.id)}
+      >
+        <img src={page.icon} alt="" />
+        <span>{page.label}</span>
+      </button>)}
+    </nav>
+  </aside>;
+}
+
 function FarmerDashboard({ user, token, onUserChange, onSignOut }) {
+  const [activePage, setActivePage] = useState('farmer-dashboard');
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState('');
   const [result, setResult] = useState(null);
@@ -185,7 +225,7 @@ const [iotUpdatedAt, setIotUpdatedAt] = useState(null);
   const [uncertainCandidates, setUncertainCandidates] = useState([]);
   const [busy, setBusy] = useState(false);
   const [chatMessages, setChatMessages] = useState([
-    { role: 'assistant', text: 'Hello! Ask me about cassava planting, soil, crop care, pests and diseases, or harvest.' }
+    { role: 'assistant', text: 'Hello! I can help with general questions as well as cassava farming. What would you like to know?' }
   ]);
   const [chatInput, setChatInput] = useState('');
   const [chatError, setChatError] = useState('');
@@ -311,7 +351,13 @@ useEffect(() => {
     setChatMessages(current => [...current, { role: 'user', text: message }]);
     setChatBusy(true);
     try {
-      const data = await request('/api/chat', token, { method: 'POST', body: JSON.stringify({ message }) });
+      const history = chatMessages
+        .slice(1)
+        .map(chatMessage => ({ role: chatMessage.role, content: chatMessage.text }));
+      const data = await request('/api/chat', token, {
+        method: 'POST',
+        body: JSON.stringify({ message, history })
+      });
       setChatMessages(current => [...current, { role: 'assistant', text: data.answer, disclaimer: data.disclaimer }]);
     } catch (requestError) {
       setChatError(requestError.message);
@@ -339,12 +385,16 @@ useEffect(() => {
   }
 
   return <main className="dash-shell">
-    <DashboardHeader user={user} status={systemHealth} onSignOut={onSignOut} />
-    <section className="dash-welcome">
-      <div><p className="eyebrow">FARMER DASHBOARD</p><h1>Good day, {user.full_name.split(' ')[0]}.</h1><p>Check a cassava leaf, review your farm records, and get practical crop-care guidance.</p></div>
-      <div className="farm-summary"><span>YOUR FARM</span><strong>{user.farm_name || 'Farm details not added'}</strong><small>{user.farm_location || 'Add your farm location in your profile'}</small></div>
-    </section>
-    <section className="workspace">
+    <div className="dashboard-layout">
+      <DashboardSidebar pages={farmerPages} activePage={activePage} onPageChange={setActivePage} />
+      <div className="dashboard-content">
+        <DashboardHeader user={user} status={systemHealth} onSignOut={onSignOut} />
+        <section className="dashboard-page" aria-labelledby="farmer-dashboard-title" hidden={activePage !== 'farmer-dashboard'}>
+          <section className="dash-welcome">
+            <div><p className="eyebrow">FARMER DASHBOARD</p><h1 id="farmer-dashboard-title">Good day, {user.full_name.split(' ')[0]}.</h1><p>Check a cassava leaf, review your farm records, and get practical crop-care guidance.</p></div>
+            <div className="farm-summary"><span>YOUR FARM</span><strong>{user.farm_name || 'Farm details not added'}</strong><small>{user.farm_location || 'Add your farm location in your profile'}</small></div>
+          </section>
+          <section className="workspace">
       <div className="panel scanner">
         <div className="section-heading"><div><p className="eyebrow">STEP 1</p><h2>Scan a cassava leaf</h2></div><span className="step-icon">01</span></div>
         <p className="muted">Use a well-lit photo with the leaf in focus. Avoid fingers covering the leaf.</p>
@@ -409,10 +459,12 @@ useEffect(() => {
         <div className="section-heading"><div><p className="eyebrow">STEP 2</p><h2>Analysis result</h2></div><span className="step-icon">02</span></div>
         {result ? <PredictionResult result={result} /> : <div className="waiting"><div className="waiting-mark">⌁</div><h3>Your result will appear here</h3><p>After analysis, you will see the predicted condition, confidence score, and recommended next steps.</p></div>}
       </div>
-    </section>
+          </section>
+        </section>
 
-        {/* SHARED WOKWI IOT DEVELOPMENT PREVIEW */}
-    <section className="panel cadd-iot-panel">
+        <section className="dashboard-page" aria-label="IoT sensor monitoring" hidden={activePage !== 'sensor-monitoring'}>
+          {/* SHARED WOKWI IOT DEVELOPMENT PREVIEW */}
+          <section className="panel cadd-iot-panel">
       <div className="section-heading">
         <div>
           <p className="eyebrow">IOT SENSOR MONITORING</p>
@@ -441,36 +493,72 @@ useEffect(() => {
       ) : (
         <>
           <div className="cadd-iot-grid">
-            <article className="cadd-iot-card">
-              <span>🌡️ Temperature</span>
-              <strong>
-                {iotLatest?.temperature != null
-                  ? `${Number(iotLatest.temperature).toFixed(1)} °C`
-                  : '—'}
-              </strong>
-              <small>Air temperature</small>
-            </article>
+  <article className="cadd-iot-card">
+    <span>🌡️ Temperature</span>
+    <strong>
+      {iotLatest?.temperature != null
+        ? `${Number(iotLatest.temperature).toFixed(1)} °C`
+        : '—'}
+    </strong>
+    <small>Air temperature</small>
+  </article>
 
-            <article className="cadd-iot-card">
-              <span>💧 Humidity</span>
-              <strong>
-                {iotLatest?.humidity != null
-                  ? `${Number(iotLatest.humidity).toFixed(1)} %`
-                  : '—'}
-              </strong>
-              <small>Relative air humidity</small>
-            </article>
+  <article className="cadd-iot-card">
+    <span>💧 Humidity</span>
+    <strong>
+      {iotLatest?.humidity != null
+        ? `${Number(iotLatest.humidity).toFixed(1)} %`
+        : '—'}
+    </strong>
+    <small>Relative air humidity</small>
+  </article>
 
-            <article className="cadd-iot-card">
-              <span>🌱 Soil moisture</span>
-              <strong>
-                {iotLatest?.soil_moisture != null
-                  ? `${Number(iotLatest.soil_moisture).toFixed(1)} %`
-                  : '—'}
-              </strong>
-              <small>Soil moisture level</small>
-            </article>
-          </div>
+  <article className="cadd-iot-card">
+    <span>🌱 Soil moisture</span>
+    <strong>
+      {iotLatest?.soil_moisture != null
+        ? `${Number(iotLatest.soil_moisture).toFixed(1)} %`
+        : '—'}
+    </strong>
+    <small>Soil moisture level</small>
+  </article>
+
+  <article className="cadd-iot-card">
+    <span>🚰 Pump status</span>
+    <strong>
+      {typeof iotLatest?.pump_on === 'boolean'
+        ? (iotLatest.pump_on ? 'ON' : 'OFF')
+        : 'Not reported'}
+    </strong>
+    <small>
+      {typeof iotLatest?.pump_on === 'boolean'
+        ? (iotLatest.pump_on ? 'Irrigation activated' : 'Irrigation stopped')
+        : 'Waiting for ESP32 pump data'}
+    </small>
+  </article>
+
+  <article className="cadd-iot-card">
+    <span>🌿 Soil condition</span>
+    <strong>
+      {typeof iotLatest?.soil_status === 'string'
+        ? iotLatest.soil_status.replaceAll('_', ' ')
+        : 'Not reported'}
+    </strong>
+    <small>Based on soil moisture thresholds</small>
+  </article>
+
+  <article className="cadd-iot-card">
+    <span>💡 LED indicator</span>
+    <strong>{iotLatest?.led_status ?? 'Not reported'}</strong>
+    <small>ESP32 pump indicator</small>
+  </article>
+
+  <article className="cadd-iot-card">
+    <span>⚡ GPIO 26 output</span>
+    <strong>{iotLatest?.gpio_output ?? 'Not reported'}</strong>
+    <small>ESP32 control pin output</small>
+  </article>
+</div>
 
           <div className="cadd-iot-meta">
             <span>
@@ -484,82 +572,157 @@ useEffect(() => {
               {iotUpdatedAt ? iotUpdatedAt.toLocaleTimeString() : '—'}
             </span>
           </div>
+
+
+<div className="cadd-iot-charts">
+  <div className="section-heading">
+    <div>
+      <p className="eyebrow">ENVIRONMENTAL ANALYSIS</p>
+      <h2>Sensor history charts</h2>
+      <p className="muted">
+        Historical environmental measurements from your IoT device.
+      </p>
+    </div>
+  </div>
+
+  <div className="cadd-chart-grid">
+    <SensorHistoryChart
+      title="Temperature"
+      unit="°C"
+      dataKey="temperature"
+      readings={iotHistory}
+    />
+
+    <SensorHistoryChart
+      title="Air humidity"
+      unit="%"
+      dataKey="humidity"
+      readings={iotHistory}
+    />
+
+    <SensorHistoryChart
+      title="Soil moisture"
+      unit="%"
+      dataKey="soil_moisture"
+      readings={iotHistory}
+    />
+  </div>
+</div>
+
         </>
       )}
 
-      <div className="cadd-iot-history">
-        <div className="section-heading">
-          <div>
-            <h3>Recent sensor history</h3>
-            <p className="muted">Most recent readings received by CADD-System</p>
-          </div>
-          <span className="step-icon">{iotHistory.length}</span>
-        </div>
 
-        {iotHistory.length > 0 ? (
-          <div className="table-scroll">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Temperature</th>
-                  <th>Humidity</th>
-                  <th>Soil moisture</th>
-                </tr>
-              </thead>
-              <tbody>
-                {iotHistory.slice(0, 10).map((reading) => (
-                  <tr key={reading.id}>
-                    <td>
-                      {reading.received_at
-                        ? new Date(reading.received_at).toLocaleString()
-                        : '—'}
-                    </td>
-                    <td>
-                      {reading.temperature != null
-                        ? `${Number(reading.temperature).toFixed(1)} °C`
-                        : '—'}
-                    </td>
-                    <td>
-                      {reading.humidity != null
-                        ? `${Number(reading.humidity).toFixed(1)} %`
-                        : '—'}
-                    </td>
-                    <td>
-                      {reading.soil_moisture != null
-                        ? `${Number(reading.soil_moisture).toFixed(1)} %`
-                        : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="muted">No sensor history is available yet.</p>
-        )}
-      </div>
+<div className="cadd-iot-history">
+  <div className="section-heading">
+    <div>
+      <h3>Recent sensor history</h3>
+      <p className="muted">
+        Most recent readings received by CADD-System
+      </p>
+    </div>
+    <span className="step-icon">{iotHistory.length}</span>
+  </div>
+
+  {iotHistory.length > 0 ? (
+    <div className="table-scroll">
+      <table className="admin-table">
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Temperature</th>
+            <th>Humidity</th>
+            <th>Soil moisture</th>
+            <th>Pump</th>
+            <th>Soil condition</th>
+            <th>LED</th>
+            <th>GPIO 26</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {iotHistory.slice(0, 10).map((reading) => (
+            <tr key={reading.id}>
+              <td>
+                {reading.received_at
+                  ? new Date(reading.received_at).toLocaleString()
+                  : '—'}
+              </td>
+
+              <td>
+                {reading.temperature != null
+                  ? `${Number(reading.temperature).toFixed(1)} °C`
+                  : '—'}
+              </td>
+
+              <td>
+                {reading.humidity != null
+                  ? `${Number(reading.humidity).toFixed(1)} %`
+                  : '—'}
+              </td>
+
+              <td>
+                {reading.soil_moisture != null
+                  ? `${Number(reading.soil_moisture).toFixed(1)} %`
+                  : '—'}
+              </td>
+
+              <td>
+                {typeof reading.pump_on === 'boolean'
+                  ? (reading.pump_on ? 'ON' : 'OFF')
+                  : 'Not reported'}
+              </td>
+
+              <td>
+                {typeof reading.soil_status === 'string'
+                  ? reading.soil_status.replaceAll('_', ' ')
+                  : '—'}
+              </td>
+
+              <td>
+                {reading.led_status ?? '—'}
+              </td>
+
+              <td>
+                {reading.gpio_output ?? '—'}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <p className="muted">
+      No sensor history is available yet.
+    </p>
+  )}
+</div>
 
       <p className="cadd-iot-disclaimer">
         Development preview: these readings come from a shared Wokwi test
         device. They do not represent measurements from your own farm.
       </p>
-    </section>
+          </section>
+        </section>
 
 
-    <section className="panel history-panel">
+        <section className="dashboard-page" aria-label="Your records" hidden={activePage !== 'farmer-records'}>
+          <section className="panel history-panel">
       <div className="section-heading"><div><p className="eyebrow">YOUR RECORDS</p><h2>Prediction history</h2></div><button className="text-button" onClick={loadHistory}>Refresh ↻</button></div>
       {history.length ? <div className="history-list">{history.map(item => <article className="history-item" key={item.id}><span className="history-leaf">🌱</span><div><strong>{item.disease_name}</strong><small>{new Date(item.created_at).toLocaleString()}</small>{item.recommendations?.length > 0 && <details><summary>View recommendations</summary><ul>{item.recommendations.map((recommendation, index) => <li key={index}>{recommendation}</li>)}</ul></details>}</div><span className="history-confidence">{item.confidence == null ? '—' : `${(Number(item.confidence) * 100).toFixed(1)}%`}</span></article>)}</div> : <p className="muted">Your saved predictions will appear here after your first analysis.</p>}
-    </section>
-    <section className="farmer-lower-grid">
-      <section className="panel chat-panel">
-        <div className="section-heading"><div><p className="eyebrow">CASSAVA SUPPORT</p><h2>Ask the cassava assistant</h2></div><span className="step-icon">CA</span></div>
-        <p className="muted">Get focused cultivation guidance. Questions stay in this browser session and are not saved to the database.</p>
-        <div className="chat-messages" aria-live="polite">{chatMessages.map((message, index) => <div className={`chat-message chat-${message.role}`} key={`${index}-${message.role}`}><strong>{message.role === 'assistant' ? 'Cassava assistant' : 'You'}</strong><p>{message.text}</p>{message.disclaimer && <small>{message.disclaimer}</small>}</div>)}{chatBusy && <div className="chat-message chat-assistant" role="status"><strong>Cassava assistant</strong><p>Preparing cassava guidance…</p></div>}</div>
+          </section>
+        </section>
+        <section className="dashboard-page" aria-label="Cassava support" hidden={activePage !== 'cassava-support'}>
+          <section className="panel chat-panel">
+        <div className="section-heading"><div><p className="eyebrow">CASSAVA SUPPORT</p><h2>Ask the CADD assistant</h2></div><span className="step-icon">AI</span></div>
+        <p className="muted">Ask general questions or get detailed cassava guidance. Chat history stays in this browser session and is not saved to the database. When configured, your messages and recent conversation are sent to DeepSeek. Do not share passwords or other sensitive information.</p>
+        <div className="chat-messages" aria-live="polite">{chatMessages.map((message, index) => <div className={`chat-message chat-${message.role}`} key={`${index}-${message.role}`}><strong>{message.role === 'assistant' ? 'CADD assistant' : 'You'}</strong><p>{message.text}</p>{message.disclaimer && <small>{message.disclaimer}</small>}</div>)}{chatBusy && <div className="chat-message chat-assistant" role="status"><strong>CADD assistant</strong><p>Preparing an answer…</p></div>}</div>
         {chatError && <div className="error" role="alert">{chatError}</div>}
-        <form className="chat-form" onSubmit={askAssistant}><label className="sr-only" htmlFor="cassava-question">Your cassava question</label><input id="cassava-question" value={chatInput} onChange={event => setChatInput(event.target.value)} maxLength="1000" placeholder="e.g. When should I plant cassava?" disabled={chatBusy} /><button className="primary" type="submit" disabled={chatBusy || !chatInput.trim()}>{chatBusy ? 'Sending…' : 'Ask'}</button></form>
-      </section>
-      <section className="panel profile-panel">
+        <form className="chat-form" onSubmit={askAssistant}><label className="sr-only" htmlFor="cassava-question">Your question</label><input id="cassava-question" value={chatInput} onChange={event => setChatInput(event.target.value)} maxLength="2000" placeholder="Ask a question about anything…" disabled={chatBusy} /><button className="primary" type="submit" disabled={chatBusy || !chatInput.trim()}>{chatBusy ? 'Sending…' : 'Ask'}</button></form>
+          </section>
+        </section>
+        <section className="dashboard-page" aria-label="Your account" hidden={activePage !== 'farmer-account'}>
+          <section className="panel profile-panel">
         <div className="section-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h2>Profile & farm</h2></div></div>
         <form className="profile-form" onSubmit={saveProfile}>
           <label>Full name<input value={profile.full_name} onChange={event => setProfile(current => ({ ...current, full_name: event.target.value }))} required maxLength="200" /></label>
@@ -572,10 +735,140 @@ useEffect(() => {
         </form>
         {profileError && <div className="error" role="alert">{profileError}</div>}
         {profileMessage && <p className="farmer-message" role="status">{profileMessage}</p>}
-      </section>
-    </section>
-    <Footer />
+          </section>
+        </section>
+        <Footer />
+      </div>
+    </div>
   </main>;
+}
+
+function SensorHistoryChart({ title, unit, dataKey, readings }) {
+  const chartData = (Array.isArray(readings) ? readings : [])
+    .slice(0, 10)
+    .reverse()
+    .map((reading) => ({
+      value: Number(reading[dataKey]),
+      time: reading.received_at
+        ? new Date(reading.received_at).toLocaleTimeString()
+        : ''
+    }))
+    .filter((item) => Number.isFinite(item.value));
+
+  if (chartData.length === 0) {
+    return (
+      <article className="cadd-chart-card">
+        <h3>{title}</h3>
+        <p className="muted">No historical data available yet.</p>
+      </article>
+    );
+  }
+
+  const values = chartData.map((item) => item.value);
+  const minimum = Math.min(...values);
+  const maximum = Math.max(...values);
+  const range = maximum - minimum || 1;
+
+  const chartWidth = 640;
+  const chartHeight = 220;
+  const left = 45;
+  const right = 615;
+  const top = 25;
+  const bottom = 170;
+
+  const coordinates = chartData.map((item, index) => {
+    const x = chartData.length === 1
+      ? (left + right) / 2
+      : left + (index / (chartData.length - 1)) * (right - left);
+
+    const y = bottom - ((item.value - minimum) / range) * (bottom - top);
+
+    return { x, y, ...item };
+  });
+
+  const linePoints = coordinates
+    .map((point) => `${point.x},${point.y}`)
+    .join(' ');
+
+  return (
+    <article className="cadd-chart-card">
+      <div className="cadd-chart-heading">
+        <h3>{title}</h3>
+        <span>
+          {minimum.toFixed(1)} – {maximum.toFixed(1)} {unit}
+        </span>
+      </div>
+
+      <div className="cadd-chart-svg-wrapper">
+        <svg
+          viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+          role="img"
+          aria-label={`${title} historical line chart`}
+          className="cadd-chart-svg"
+        >
+          {[0, 1, 2, 3].map((index) => {
+            const y = top + (index / 3) * (bottom - top);
+
+            return (
+              <line
+                key={index}
+                x1={left}
+                y1={y}
+                x2={right}
+                y2={y}
+                stroke="#dce6dc"
+                strokeWidth="1"
+                strokeDasharray="4 4"
+              />
+            );
+          })}
+
+          <polyline
+            points={linePoints}
+            fill="none"
+            stroke="#27834b"
+            strokeWidth="4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+
+          {coordinates.map((point, index) => (
+            <circle
+              key={`${point.time}-${index}`}
+              cx={point.x}
+              cy={point.y}
+              r="5"
+              fill="#ffffff"
+              stroke="#27834b"
+              strokeWidth="3"
+            >
+              <title>
+                {point.time}: {point.value.toFixed(1)} {unit}
+              </title>
+            </circle>
+          ))}
+
+          <text x={left} y="200" fontSize="12" fill="#647568">
+            {chartData[0]?.time || ''}
+          </text>
+
+          <text
+            x={right}
+            y="200"
+            fontSize="12"
+            fill="#647568"
+            textAnchor="end"
+          >
+            {chartData[chartData.length - 1]?.time || ''}
+          </text>
+        </svg>
+      </div>
+
+      <p className="cadd-chart-caption">
+        Based on the latest {chartData.length} available sensor readings.
+      </p>
+    </article>
+  );
 }
 
 function PredictionResult({ result }) {
@@ -592,6 +885,7 @@ function PredictionResult({ result }) {
 }
 
 function AdminDashboard({ user, token, onSignOut }) {
+  const [activePage, setActivePage] = useState('admin-overview');
   const [summary, setSummary] = useState(null);
   const [users, setUsers] = useState([]);
   const [predictions, setPredictions] = useState([]);
@@ -633,24 +927,32 @@ function AdminDashboard({ user, token, onSignOut }) {
   }
 
   return <main className="dash-shell">
-    <DashboardHeader user={user} status={health} onSignOut={onSignOut} />
-    <section className="dash-welcome admin-welcome">
-      <div><p className="eyebrow">ADMINISTRATOR DASHBOARD</p><h1>System overview</h1><p>Monitor farmers, disease predictions, system activity, and AI service health.</p></div>
-      <div className="admin-health">
-        <span className={`health-dot ${health?.database === 'connected' ? 'health-ok' : ''}`}></span>
-        <span><strong>Database</strong><small>{health?.database || 'Checking…'}</small></span>
-        <span className={`health-dot ${health?.ai_service?.status === 'ready' ? 'health-ok' : ''}`}></span>
-        <span><strong>AI service</strong><small>{health?.ai_service?.status || 'Checking…'}</small></span>
-      </div>
-    </section>
-    {error && <div className="error" role="alert">{error}</div>}
-    <div className="admin-stat-grid">
-      <article className="admin-stat"><span>REGISTERED FARMERS</span><strong>{summary?.total_farmers ?? '—'}</strong><small>Farmer accounts</small></article>
-      <article className="admin-stat"><span>TOTAL PREDICTIONS</span><strong>{summary?.total_predictions ?? '—'}</strong><small>Saved disease analyses</small></article>
-      <article className="admin-stat"><span>ACTIVE ACCOUNTS</span><strong>{users.filter(account => account.is_active).length}</strong><small>Farmers and administrators</small></article>
-      <article className="admin-stat"><span>MODEL STATUS</span><strong className="admin-model-status">{health?.ai_service?.status || '—'}</strong><small>{health?.ai_service?.classes?.length || 0} disease classes</small></article>
-    </div>
-    <section className="panel admin-panel">
+    <div className="dashboard-layout">
+      <DashboardSidebar pages={adminPages} activePage={activePage} onPageChange={setActivePage} />
+      <div className="dashboard-content">
+        <DashboardHeader user={user} status={health} onSignOut={onSignOut} />
+        {error && <div className="error" role="alert">{error}</div>}
+        <section className="dashboard-page" aria-label="Admin dashboard overview" hidden={activePage !== 'admin-overview'}>
+          <section className="dash-welcome admin-welcome">
+            <div><p className="eyebrow">ADMINISTRATOR DASHBOARD</p><h1>System overview</h1><p>Monitor farmers, disease predictions, system activity, and connected services.</p></div>
+            <div className="admin-health">
+              <span className={`health-dot ${health?.database === 'connected' ? 'health-ok' : ''}`}></span>
+              <span><strong>Database</strong><small>{health?.database || 'Checking…'}</small></span>
+              <span className={`health-dot ${health?.ai_service?.status === 'ready' ? 'health-ok' : ''}`}></span>
+              <span><strong>AI service</strong><small>{health?.ai_service?.status || 'Checking…'}</small></span>
+              <span className={`health-dot ${health?.iot_service?.status === 'ready' ? 'health-ok' : ''}`}></span>
+              <span><strong>IoT service</strong><small>{health?.iot_service?.status || 'Checking…'}</small></span>
+            </div>
+          </section>
+          <div className="admin-stat-grid">
+            <article className="admin-stat"><span>REGISTERED FARMERS</span><strong>{summary?.total_farmers ?? '—'}</strong><small>Farmer accounts</small></article>
+            <article className="admin-stat"><span>TOTAL PREDICTIONS</span><strong>{summary?.total_predictions ?? '—'}</strong><small>Saved disease analyses</small></article>
+            <article className="admin-stat"><span>ACTIVE ACCOUNTS</span><strong>{users.filter(account => account.is_active).length}</strong><small>Farmers and administrators</small></article>
+            <article className="admin-stat"><span>MODEL STATUS</span><strong className="admin-model-status">{health?.ai_service?.status || '—'}</strong><small>{health?.ai_service?.classes?.length || 0} disease classes</small></article>
+          </div>
+        </section>
+        <section className="dashboard-page" aria-label="Farmers and accounts" hidden={activePage !== 'admin-accounts'}>
+          <section className="panel admin-panel">
       <div className="section-heading"><div><p className="eyebrow">ACCOUNT MANAGEMENT</p><h2>Registered users & farms</h2></div><button className="text-button" onClick={loadDashboard}>Refresh ↻</button></div>
       {users.length ? <div className="table-scroll"><table className="admin-table"><thead><tr><th>User</th><th>Role</th><th>Farm & location</th><th>Status</th><th>Account controls</th></tr></thead><tbody>
         {users.map(account => <tr key={account.id}>
@@ -664,25 +966,32 @@ function AdminDashboard({ user, token, onSignOut }) {
           </div></td>
         </tr>)}
       </tbody></table></div> : <p className="muted">No user accounts found.</p>}
-    </section>
-    <section className="admin-lower-grid">
-      <section className="panel admin-panel">
+          </section>
+        </section>
+        <section className="dashboard-page" aria-label="Disease monitoring" hidden={activePage !== 'admin-monitoring'}>
+          <section className="panel admin-panel">
         <div className="section-heading"><div><p className="eyebrow">DISEASE MONITORING</p><h2>Prediction statistics</h2></div></div>
         {summary?.disease_statistics?.length ? <div className="disease-stats">{summary.disease_statistics.map(item => {
           const maximum = Math.max(...summary.disease_statistics.map(stat => stat.total), 1);
           return <div className="disease-stat" key={item.disease_name}><div><strong>{item.disease_name}</strong><span>{item.total}</span></div><div className="meter"><span style={{ width: `${(item.total / maximum) * 100}%` }} /></div></div>;
         })}</div> : <p className="muted">No disease predictions have been saved yet.</p>}
-      </section>
-      <section className="panel admin-panel">
+          </section>
+        </section>
+        <section className="dashboard-page" aria-label="System activity" hidden={activePage !== 'admin-activity'}>
+          <section className="panel admin-panel">
         <div className="section-heading"><div><p className="eyebrow">SYSTEM ACTIVITY</p><h2>Recent events</h2></div></div>
         {summary?.recent_activity?.length ? <div className="activity-list">{summary.recent_activity.map(event => <article className="activity-item" key={event.id}><span className="activity-mark">•</span><div><strong>{event.event_type.replaceAll('_', ' ')}</strong><small>{event.user_name || 'System'} · {new Date(event.created_at).toLocaleString()}</small></div></article>)}</div> : <p className="muted">No recent activity.</p>}
-      </section>
-    </section>
-    <section className="panel admin-panel history-panel">
+          </section>
+        </section>
+        <section className="dashboard-page" aria-label="Prediction records" hidden={activePage !== 'admin-records'}>
+          <section className="panel admin-panel history-panel">
       <div className="section-heading"><div><p className="eyebrow">ALL USERS</p><h2>Prediction history</h2></div><span className="step-icon">{predictions.length}</span></div>
       {predictions.length ? <div className="history-list">{predictions.map(item => <article className="history-item" key={item.id}><span className="history-leaf">🌱</span><div><strong>{item.disease_name}</strong><small>{item.farmer_name || 'Unassigned'} · {new Date(item.created_at).toLocaleString()}</small></div><span className="history-confidence">{item.confidence == null ? '—' : `${(Number(item.confidence) * 100).toFixed(1)}%`}</span></article>)}</div> : <p className="muted">No prediction history is available.</p>}
-    </section>
-    <Footer />
+          </section>
+        </section>
+        <Footer />
+      </div>
+    </div>
   </main>;
 }
 

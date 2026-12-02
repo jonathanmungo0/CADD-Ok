@@ -24,7 +24,7 @@ test('answers watering questions with irrigation guidance', () => {
   assert.match(result.answer, /newly planted cassava cuttings/i);
 });
 
-test('declines questions about other crops', () => {
+test('declines questions about other crops when using local fallback', () => {
   const result = answerCassavaQuestion('How should I plant maize?');
 
   assert.equal(result.in_scope, false);

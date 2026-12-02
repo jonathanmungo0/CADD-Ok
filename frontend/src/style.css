@@ -812,3 +812,163 @@ footer strong {
         display: none;
     }
 }
+
+/* =========================================================
+   18. IOT SENSOR AND PUMP MONITORING
+========================================================= */
+
+.cadd-iot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+  margin-top: 20px;
+}
+
+.cadd-iot-card {
+  min-width: 0;
+  padding: 18px;
+  background: #f7faf6;
+  border: 1px solid #e1eae0;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.cadd-iot-card span {
+  color: #617568;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cadd-iot-card strong {
+  color: #245d3b;
+  font: 800 23px Manrope, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.cadd-iot-card small {
+  color: #829087;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+/* IoT history table */
+
+.cadd-iot-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  margin-top: 16px;
+}
+
+.cadd-iot-table {
+  width: 100%;
+  min-width: 650px;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.cadd-iot-table th,
+.cadd-iot-table td {
+  padding: 12px 10px;
+  text-align: left;
+  border-bottom: 1px solid #edf1eb;
+  white-space: nowrap;
+}
+
+.cadd-iot-table th {
+  color: #496451;
+  background: #f5f8f3;
+  font-weight: 800;
+}
+
+.cadd-iot-table td {
+  color: #68796d;
+}
+
+@media (max-width: 600px) {
+  .cadd-iot-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .cadd-iot-card {
+    padding: 13px;
+  }
+
+  .cadd-iot-card strong {
+    font-size: 19px;
+  }
+}
+
+
+/* =========================================================
+   19. CADD IOT HISTORICAL SENSOR CHARTS
+========================================================= */
+
+.cadd-iot-charts {
+  margin-top: 28px;
+}
+
+.cadd-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.cadd-chart-card {
+  min-width: 0;
+  padding: 18px;
+  background: #f7faf6;
+  border: 1px solid #e1eae0;
+  border-radius: 14px;
+}
+
+.cadd-chart-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cadd-chart-heading h3 {
+  margin: 0;
+  color: #245d3b;
+  font-size: 15px;
+}
+
+.cadd-chart-heading span {
+  color: #617568;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cadd-chart-svg-wrapper {
+  width: 100%;
+  overflow: hidden;
+}
+
+.cadd-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.cadd-chart-caption {
+  margin: 8px 0 0;
+  color: #829087;
+  font-size: 11px;
+}
+
+@media (max-width: 700px) {
+  .cadd-chart-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cadd-chart-card {
+    padding: 13px;
+  }
+}
